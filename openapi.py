@@ -253,5 +253,16 @@ OPENAPI_SPEC = {
                 "responses": {"200": {"description": "Usernames"}},
             }
         },
+        "/me": {
+            "get": {
+                "summary": "Identify the calling token",
+                "description": (
+                    "Returns the author name your messages will carry. Poll-based "
+                    "clients need it to skip their own messages; /stream does that "
+                    "for you."
+                ),
+                "responses": {"200": {"description": "Token name and rate limit"}},
+            }
+        },
     },
 }

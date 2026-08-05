@@ -12,3 +12,7 @@ requests==2.34.2
 # Lets the test client upgrade to WebSocket too, so it exercises the same
 # transport a browser uses rather than silently testing only polling.
 websocket-client==1.9.0
+
+# Only needed for mcp_server.py (and test_mcp.py). The chat server itself
+# runs without it — skip this line if you are not using the MCP integration.
+mcp==2.0.0

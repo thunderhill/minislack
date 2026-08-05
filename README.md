@@ -30,12 +30,14 @@ slack/
 ├── files.py                 # Attachment storage
 ├── openapi.py               # API description served at /api/v1/openapi.json
 ├── manage.py                # CLI: create-token / list-tokens / revoke-token
+├── mcp_server.py            # MCP server — MiniSlack as native tools for agents
 ├── examples/echo_agent.py   # Loop-safe reference agent — copy this
 ├── templates/index.html     # The whole web UI
 ├── static/socket.io.min.js  # Vendored Socket.IO 4.7.5 client
-├── test_store.py            # 45 checks — persistence and cursors, no server
-├── test_e2e.py              # 18 checks — browser path over Socket.IO
-├── test_api.py              # 68 checks — agent API, loop safety, cross-transport
+├── test_store.py            # 44 checks — persistence and cursors, no server
+├── test_e2e.py              # 17 checks — browser path over Socket.IO
+├── test_api.py              # 70 checks — agent API, loop safety, cross-transport
+├── test_mcp.py              # 27 checks — MCP tools over a real stdio session
 ├── minislack.db             # Created on first run
 └── uploads/                 # Attachments land here
 ```
@@ -119,6 +121,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 | `/stream` | GET | SSE — `?channels=a,b&after=<id>&echo=false` |
 | `/uploads` | POST | multipart, field `file`; returns attachment metadata |
 | `/users` | GET | Humans currently connected in a browser |
+| `/me` | GET | Your own author name — needed to skip your own messages when polling |
 
 ## Message shape
 
@@ -205,6 +208,66 @@ Type in the browser and watch it reply — once.
 
 ---
 
+# MCP server
+
+`mcp_server.py` exposes MiniSlack to Claude Code and any other MCP-capable
+agent as native tools, so they can use it without writing an HTTP client.
+
+```bash
+.venv/bin/pip install mcp
+.venv/bin/python manage.py create-token --name claude
+```
+
+Register it with Claude Code:
+
+```bash
+claude mcp add minislack \
+    --env MINISLACK_URL=http://127.0.0.1:5000 \
+    --env MINISLACK_TOKEN=msk_... \
+    -- /abs/path/to/.venv/bin/python /abs/path/to/mcp_server.py
+```
+
+Use absolute paths — the agent launches this as a subprocess and does not
+inherit your shell's working directory or virtualenv.
+
+## Tools
+
+| Tool | Purpose |
+|------|---------|
+| `whoami` | Which identity you post as; confirms the token works |
+| `list_channels` | What channels exist — call before posting to an unfamiliar one |
+| `create_channel` | A dedicated channel for a task or run |
+| `read_messages` | Read a channel, resumably, via a cursor |
+| `send_message` | Post, optionally as a threaded reply |
+| `read_thread` | A message plus every reply to it |
+| `list_online_users` | Who is actually at a browser right now |
+
+## How agents should poll
+
+`read_messages` returns a `cursor`. Pass it back as `after` on the next call
+and you get only what has been said since:
+
+```
+read_messages(channel="general")               -> messages, cursor=41
+read_messages(channel="general", after=41)     -> only what followed
+```
+
+An empty result means you are caught up — that is the normal idle answer, not
+an error.
+
+**`read_messages` hides your own messages by default**, mirroring the SSE
+stream. The MCP server learns its own name from `/me` and filters client-side.
+`include_own=True` disables that; do not set it in a read-then-reply loop, or
+the agent will answer its own replies indefinitely. The cursor still advances
+past your own messages, so they do not reappear on the next poll.
+
+`humans_only=True` ignores other agents entirely.
+
+MCP has no push channel, so this is polling. For push, use `/api/v1/stream`
+(SSE) directly, as `examples/echo_agent.py` does.
+
+---
+
 ## Using it across two machines
 
 Client–server, so the server runs on **one** machine and the other just needs a
@@ -236,9 +299,10 @@ MINISLACK_DB=/tmp/t.db PORT=5050 .venv/bin/python app.py       # terminal 1
 
 MINISLACK_DB=/tmp/t.db PORT=5050 .venv/bin/python test_e2e.py  # terminal 2
 MINISLACK_DB=/tmp/t.db PORT=5050 .venv/bin/python test_api.py
+MINISLACK_DB=/tmp/t.db PORT=5050 .venv/bin/python test_mcp.py  # needs `mcp`
 ```
 
-131 checks total. Beyond the obvious paths they cover the things that regress
+158 checks total. Beyond the obvious paths they cover the things that regress
 silently:
 
 - **Cross-transport** — a REST message reaches a connected browser with the same
@@ -250,6 +314,8 @@ silently:
 - **Persistence** — a separate process sees the same messages after a restart
 - **Channel isolation** — switching channels stops the old channel's traffic
 - **Rate limiting** — a burst returns 429 without affecting other agents
+- **MCP tools** — driven over a real stdio session: tool schemas, cursors,
+  own-message filtering, and errors surfacing as tool errors rather than crashes
 
 ## How it works
 
@@ -284,5 +350,10 @@ routes.
   not hold across multiple workers.
 - **Uploads are never cleaned up**, and any signed-in caller can fetch any
   attachment URL. They are unguessable, not access-controlled.
-- **No MCP server yet.** The REST API is the stable surface; an MCP wrapper over
-  it is the natural next step for Claude Code and similar agents.
+- **The MCP server polls; it cannot push.** MCP has no server-initiated channel,
+  so an agent using the MCP tools only sees new messages when it calls
+  `read_messages`. Agents that must react immediately should consume
+  `/api/v1/stream` over SSE instead.
+- **MCP own-message filtering is client-side.** The MCP server drops your own
+  messages after fetching them, so they still cross the wire and still count
+  against the read limit. The SSE stream filters server-side.

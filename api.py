@@ -191,6 +191,23 @@ def users():
     return jsonify(ok=True, users=sorted(set(sockets.online_users.values())))
 
 
+@api_bp.route("/me", methods=["GET"])
+@auth.require_token
+def me():
+    """Identify the calling token.
+
+    An agent needs its own author name to recognise (and skip) its own
+    messages when polling. The SSE stream does that server-side; a polling
+    client has to do it itself, and cannot without knowing who it is.
+    """
+    return jsonify(
+        ok=True,
+        name=g.agent_name,
+        user_type="agent",
+        rate_limit_per_minute=auth.RATE_LIMIT_PER_MINUTE,
+    )
+
+
 # --------------------------------------------------------------------------
 # SSE stream
 # --------------------------------------------------------------------------

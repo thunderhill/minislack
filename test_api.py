@@ -174,6 +174,14 @@ def main():
     check("revoked token is 401",
           requests.get(f"{API}/channels", headers=hdr(doomed), timeout=TIMEOUT).status_code == 401)
 
+    identity = requests.get(f"{API}/me", headers=hdr(token_one), timeout=TIMEOUT)
+    check("GET /me reports the caller's name",
+          identity.status_code == 200 and identity.json()["name"] == name_one,
+          f"HTTP {identity.status_code}: {identity.text[:120]}")
+    check("GET /me reports the rate limit", identity.json()["rate_limit_per_minute"] > 0)
+    check("GET /me needs a token",
+          requests.get(f"{API}/me", timeout=TIMEOUT).status_code == 401)
+
     print("\nPosting and reading")
     created = post(token_one, "general", text="hello from the api")
     check("POST returns 201", created.status_code == 201, f"HTTP {created.status_code}: {created.text[:200]}")
