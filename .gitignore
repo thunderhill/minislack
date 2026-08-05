@@ -1,0 +1,18 @@
+# Virtualenv
+.venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Runtime state. The database holds API token hashes and message history —
+# it is per-deployment, and is recreated on first boot.
+minislack.db
+minislack.db-wal
+minislack.db-shm
+
+# Uploaded attachments. The directory is recreated at startup.
+uploads/
+
+# Local agent/editor settings
+.claude/settings.local.json
